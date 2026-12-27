@@ -1,0 +1,359 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Silent Island - Prototype (Auto-Save & Offline)</title>
+  <style>
+    body { font-family: system-ui, sans-serif; margin: 0; background: #0d2230; color: #f1f7fb; }
+    .wrap { max-width: 900px; margin: auto; padding: 16px; }
+    .top { display: flex; flex-wrap: wrap; gap: 10px; justify-content: space-between; align-items: center; background: #15354a; padding: 12px; border-radius: 10px; }
+    .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 12px; margin-top: 12px; }
+    .card { background: #132f42; border: 1px solid #27536e; border-radius: 10px; padding: 12px; }
+    button { background: #1fa37c; color: #fff; border: 0; padding: 8px 12px; border-radius: 8px; cursor: pointer; margin: 4px 2px; font-weight: 600; }
+    button:disabled { opacity: 0.45; cursor: not-allowed; }
+    button.sec { background: #2b6cb0; }
+    button.warn { background: #c05621; }
+    button.danger { background: #b91c1c; }
+    .scene { margin-top: 12px; border-radius: 10px; overflow: hidden; border: 1px solid #2e6485; }
+    .island { background: linear-gradient(#6ec6e8, #2b88b8 65%, #d9be82 65%, #c5a363 100%); padding: 14px; color: #10202b; }
+    .underwater { background: linear-gradient(#0c4a6e, #062538); padding: 14px; color: #dff4ff; }
+    .queue { font-size: 20px; min-height: 30px; letter-spacing: 2px; }
+    .small { font-size: 13px; opacity: 0.9; }
+    textarea { width: 100%; height: 150px; background: #091722; color: #9ef0c8; border-radius: 8px; padding: 8px; font-family: monospace; box-sizing: border-box; }
+    /* نافذة أرباح الأوفلاين */
+    .modal-bg { display: none; position: fixed; inset: 0; background: rgba(0,0,0,0.75); align-items: center; justify-content: center; z-index: 100; }
+    .modal { background: #15354a; border: 2px solid #1fa37c; border-radius: 12px; padding: 20px; max-width: 380px; width: 90%; text-align: center; }
+    .save-badge { font-size: 12px; color: #86efac; }
+  </style>
+</head>
+<body>
+<div class="wrap">
+  <div class="top">
+    <div>
+      <strong id="t_title">جزيرة الصمت</strong> |
+      <span id="t_coins">العملات</span>: <b id="coins">50</b> |
+      <span id="t_sold">المباع</span>: <b id="sold">0</b> |
+      <span id="t_ads">الإعلانات</span>: <b id="adsStatus">مفعلة</b>
+      <div class="save-badge" id="saveStatus">تم الحفظ تلقائياً</div>
+    </div>
+    <div>
+      <button class="sec" onclick="toggleLang()">AR / EN</button>
+      <button class="warn" onclick="buyNoAds()">إزالة الإعلانات (IAP)</button>
+      <button class="sec" onclick="simulateAd()">مشاهدة إعلان (+30)</button>
+      <button class="sec" onclick="simulateOffline(2)">محاكاة غياب 2س</button>
+      <button class="danger" onclick="resetGame()">حذف الحفظ</button>
+    </div>
+  </div>
+
+  <div class="scene">
+    <div class="island">
+      <div id="t_island">سطح الجزيرة - الطابور</div>
+      <div class="queue" id="queueView">🙂🙂🙂</div>
+      <div class="small" id="queueMsg">الطابور طبيعي</div>
+      <button onclick="grillOne()" id="btnGrill">شوي سمكة (نيئ → مشوي)</button>
+      <button onclick="sellManualRaw()" id="btnSellRaw">بيع نيئ يدوياً</button>
+      <button onclick="sellManualGrilled()" id="btnSellGrilled">بيع مشوي يدوياً</button>
+    </div>
+    <div class="underwater">
+      <div id="t_sea">مشهد الغطس تحت الجزيرة</div>
+      <div class="small"><span id="t_net">الشبكة</span>: Lv.<span id="netLv">1</span> (<span id="t_cap">السعة</span>: <span id="netCap">5</span>)</div>
+      <button onclick="diveCatch()" id="btnDive">غطس وصيد بالشبكة</button>
+    </div>
+  </div>
+
+  <div class="grid">
+    <div class="card">
+      <h3 id="t_inv">المخزون والترقيات</h3>
+      <p><span id="t_raw">سمك نيئ</span>: <b id="rawFish">0</b> | <span id="t_grilled">سمك مشوي</span>: <b id="grilledFish">0</b></p>
+      <p><span id="t_upgrades">ترقيات المجال</span>: <b id="domainUpgrades">0</b></p>
+      <button onclick="upgradeNet()" id="btnUpgradeNet">ترقية الشبكة</button>
+      <button onclick="upgradeGrill()" id="btnUpgradeGrill">ترقية الشواية</button>
+    </div>
+
+    <div class="card">
+      <h3 id="t_staff">المساعدين (حد أقصى 2 لكل نوع)</h3>
+      <div id="staffControls"></div>
+    </div>
+  </div>
+
+  <div class="card" style="margin-top:12px;">
+    <h3>JSON Config (عدّل واضغط تطبيق)</h3>
+    <textarea id="cfgBox"></textarea>
+    <button onclick="applyConfig()">تطبيق JSON</button>
+  </div>
+</div>
+
+<!-- نافذة أرباح الأوفلاين -->
+<div class="modal-bg" id="offlineModal">
+  <div class="modal">
+    <h2 id="offTitle">أهلاً بعودتك!</h2>
+    <p id="offBody"></p>
+    <button onclick="claimOffline()">استلام الأرباح</button>
+  </div>
+</div>
+
+<script>
+const SAVE_KEY = "silent_island_save_v1";
+const CFG_KEY = "silent_island_cfg_v1";
+
+let defaultCfg = {
+  lang: "ar",
+  startingCoins: 50,
+  rawPrice: 10,
+  grilledMult: 2.4,
+  queueAnger: 10,
+  offlineCapHours: 12,
+  offlineEfficiency: 0.5, // كفاءة الأوفلاين (50% من الإنتاج الحي) لتوازن الاقتصاد
+  netLevels: [5, 10, 15, 20, 25],
+  netCosts: [0, 180, 450, 950, 1800],
+  staff: {
+    rawSeller:     { soldReq: 100, upgReq: 5, costs: [400, 950] },
+    grilledSeller: { soldReq: 100, upgReq: 5, costs: [700, 1600] },
+    diver:         { soldReq: 300, upgReq: 5, costs: [1200, 2600] }
+  }
+};
+
+let cfg = structuredClone(defaultCfg);
+
+let defaultState = {
+  coins: 50, sold: 0, raw: 0, grilled: 0,
+  netLv: 1, grillLv: 1, noAds: false,
+  queue: 3, angry: false,
+  hired: { rawSeller: 0, grilledSeller: 0, diver: 0 },
+  lastSavedAt: Date.now()
+};
+
+let state = structuredClone(defaultState);
+let pendingOffline = null;
+
+const i18n = {
+  ar: { dir: "rtl", title: "جزيرة الصمت", coins: "العملات", sold: "المباع", adsOn: "مفعلة", adsOff: "مُزالة",
+        raw: "سمك نيئ", grilled: "سمك مشوي", dive: "غطس وصيد بالشبكة", grill: "شوي سمكة",
+        sellRaw: "بيع نيئ", sellGrilled: "بيع مشوي", upgNet: "ترقية الشبكة", upgGrill: "ترقية الشواية",
+        angryMsg: "⚠️ الطابور تجاوز 10! الزبائن غاضبون", okMsg: "الطابور طبيعي",
+        saved: "تم الحفظ تلقائياً", offTitle: "أهلاً بعودتك!" },
+  en: { dir: "ltr", title: "Silent Island", coins: "Coins", sold: "Sold", adsOn: "Active", adsOff: "Removed",
+        raw: "Raw Fish", grilled: "Grilled", dive: "Dive & Net Catch", grill: "Grill 1 Fish",
+        sellRaw: "Sell Raw", sellGrilled: "Sell Grilled", upgNet: "Upgrade Net", upgGrill: "Upgrade Grill",
+        angryMsg: "⚠️ Queue > 10! Customers angry", okMsg: "Queue normal",
+        saved: "Auto-saved", offTitle: "Welcome back!" }
+};
+
+function saveGame() {
+  state.lastSavedAt = Date.now();
+  localStorage.setItem(SAVE_KEY, JSON.stringify(state));
+  localStorage.setItem(CFG_KEY, JSON.stringify(cfg));
+  const el = document.getElementById("saveStatus");
+  if (el) el.textContent = `${i18n[cfg.lang].saved} (${new Date(state.lastSavedAt).toLocaleTimeString()})`;
+}
+
+function loadGame() {
+  try {
+    const savedCfg = localStorage.getItem(CFG_KEY);
+    if (savedCfg) cfg = { ...defaultCfg, ...JSON.parse(savedCfg) };
+
+    const savedState = localStorage.getItem(SAVE_KEY);
+    if (savedState) {
+      state = { ...defaultState, ...JSON.parse(savedState) };
+      document.documentElement.lang = cfg.lang;
+      document.documentElement.dir = i18n[cfg.lang].dir;
+      calcOfflineEarnings(Date.now() - (state.lastSavedAt || Date.now()));
+    }
+  } catch (e) {
+    console.warn("خطأ في تحميل الحفظ:", e);
+  }
+}
+
+function calcOfflineEarnings(elapsedMs) {
+  const minOfflineSec = 60; // يبدأ الحساب بعد غياب دقيقة واحدة على الأقل
+  const maxOfflineSec = cfg.offlineCapHours * 3600;
+  const rawSec = Math.floor(elapsedMs / 1000);
+  if (rawSec < minOfflineSec) return;
+
+  const hasStaff = state.hired.diver > 0 || state.hired.rawSeller > 0 || state.hired.grilledSeller > 0;
+  if (!hasStaff) return;
+
+  const cappedSec = Math.min(rawSec, maxOfflineSec);
+  const ticks = Math.floor((cappedSec / 2) * cfg.offlineEfficiency); // كل دورة = ثانيتين مع كفاءة الأوفلاين
+
+  let tempRaw = state.raw;
+  let tempGrilled = state.grilled;
+  let gainedCoins = 0;
+  let gainedSold = 0;
+  let caughtRaw = 0;
+
+  // الغطاسين
+  const diverGain = state.hired.diver * Math.max(1, Math.floor(netCap() / 3)) * ticks;
+  caughtRaw += diverGain;
+  tempRaw += diverGain;
+
+  // بياعين السمك النيئ
+  const maxRawSell = state.hired.rawSeller * ticks;
+  const actualRawSell = Math.min(tempRaw, maxRawSell);
+  tempRaw -= actualRawSell;
+  gainedSold += actualRawSell;
+  gainedCoins += actualRawSell * cfg.rawPrice;
+
+  // بياعين السمك المشوي
+  const maxGrilledSell = state.hired.grilledSeller * ticks;
+  const actualGrilledSell = Math.min(tempGrilled, maxGrilledSell);
+  tempGrilled -= actualGrilledSell;
+  gainedSold += actualGrilledSell;
+  gainedCoins += Math.round(actualGrilledSell * cfg.rawPrice * cfg.grilledMult);
+
+  if (gainedCoins === 0 && caughtRaw === 0) return;
+
+  pendingOffline = {
+    cappedSec,
+    wasCapped: rawSec > maxOfflineSec,
+    gainedCoins,
+    gainedSold,
+    newRaw: tempRaw,
+    newGrilled: tempGrilled,
+    caughtRaw
+  };
+
+  const hrs = (cappedSec / 3600).toFixed(1);
+  const body = cfg.lang === "ar"
+    ? `غبت لمدة ${hrs} ساعة${pendingOffline.wasCapped ? " (تم الوصول للحد الأقصى 12 ساعة)" : ""}.\nعملات: +${gainedCoins} | مبيعات: +${gainedSold} | صيد جديد: +${caughtRaw}`
+    : `You were away for ${hrs}h${pendingOffline.wasCapped ? " (12h cap reached)" : ""}.\nCoins: +${gainedCoins} | Sold: +${gainedSold} | Caught: +${caughtRaw}`;
+
+  document.getElementById("offTitle").textContent = i18n[cfg.lang].offTitle;
+  document.getElementById("offBody").textContent = body;
+  document.getElementById("offlineModal").style.display = "flex";
+}
+
+function claimOffline() {
+  if (!pendingOffline) return;
+  state.coins += pendingOffline.gainedCoins;
+  state.sold += pendingOffline.gainedSold;
+  state.raw = pendingOffline.newRaw;
+  state.grilled = pendingOffline.newGrilled;
+  pendingOffline = null;
+  document.getElementById("offlineModal").style.display = "none";
+  saveGame();
+  render();
+}
+
+function simulateOffline(hours) {
+  calcOfflineEarnings(hours * 3600 * 1000);
+}
+
+function resetGame() {
+  if (!confirm(cfg.lang === "ar" ? "متأكد من حذف كل التقدم والبدء من جديد؟" : "Reset all progress?")) return;
+  localStorage.removeItem(SAVE_KEY);
+  localStorage.removeItem(CFG_KEY);
+  cfg = structuredClone(defaultCfg);
+  state = structuredClone(defaultState);
+  document.getElementById("cfgBox").value = JSON.stringify(cfg, null, 2);
+  render();
+}
+
+function domainUpgradesCount() { return (state.netLv - 1) + (state.grillLv - 1); }
+function netCap() { return cfg.netLevels[Math.min(state.netLv - 1, cfg.netLevels.length - 1)]; }
+
+function diveCatch() { state.raw += netCap(); saveGame(); render(); }
+function grillOne() { if (state.raw > 0) { state.raw--; state.grilled++; saveGame(); render(); } }
+function sellManualRaw() { if (state.raw > 0) { const n = Math.min(state.raw, 3); state.raw -= n; state.sold += n; state.coins += n * cfg.rawPrice; state.queue = Math.max(1, state.queue - 1); saveGame(); render(); } }
+function sellManualGrilled() { if (state.grilled > 0) { const n = Math.min(state.grilled, 3); state.grilled -= n; state.sold += n; state.coins += Math.round(n * cfg.rawPrice * cfg.grilledMult); state.queue = Math.max(1, state.queue - 1); saveGame(); render(); } }
+
+function upgradeNet() {
+  const cost = cfg.netCosts[state.netLv] ?? 3000;
+  if (state.coins >= cost) { state.coins -= cost; state.netLv++; saveGame(); render(); }
+}
+function upgradeGrill() {
+  const cost = 150 * state.grillLv;
+  if (state.coins >= cost) { state.coins -= cost; state.grillLv++; saveGame(); render(); }
+}
+
+function hire(role) {
+  const r = cfg.staff[role];
+  const idx = state.hired[role];
+  if (idx >= 2) return;
+  const ok = state.sold >= r.soldReq && domainUpgradesCount() >= r.upgReq && state.coins >= r.costs[idx];
+  if (ok) { state.coins -= r.costs[idx]; state.hired[role]++; saveGame(); render(); }
+}
+
+function buyNoAds() { state.noAds = true; saveGame(); render(); }
+function simulateAd() { if (!state.noAds) { state.coins += 30; saveGame(); render(); } }
+function toggleLang() {
+  cfg.lang = cfg.lang === "ar" ? "en" : "ar";
+  document.documentElement.lang = cfg.lang;
+  document.documentElement.dir = i18n[cfg.lang].dir;
+  saveGame();
+  render();
+}
+
+function applyConfig() {
+  try {
+    cfg = { ...cfg, ...JSON.parse(document.getElementById("cfgBox").value) };
+    saveGame();
+    render();
+  } catch (e) {
+    alert("JSON غير صالح");
+  }
+}
+
+setInterval(() => {
+  state.queue = Math.min(15, state.queue + (Math.random() > 0.45 ? 1 : 0));
+  state.angry = state.queue > cfg.queueAnger;
+
+  for (let i = 0; i < state.hired.diver; i++) state.raw += Math.max(1, Math.floor(netCap() / 3));
+  for (let i = 0; i < state.hired.rawSeller; i++) {
+    if (state.raw > 0) { state.raw--; state.sold++; state.coins += cfg.rawPrice; state.queue = Math.max(0, state.queue - 1); }
+  }
+  for (let i = 0; i < state.hired.grilledSeller; i++) {
+    if (state.grilled > 0) { state.grilled--; state.sold++; state.coins += Math.round(state.rawPrice * cfg.grilledMult); state.queue = Math.max(0, state.queue - 1); }
+  }
+  saveGame();
+  render();
+}, 2000);
+
+// حفظ فوري عند إغلاق الصفحة أو التبديل لتطبيق آخر على الموبايل
+window.addEventListener("beforeunload", saveGame);
+document.addEventListener("visibilitychange", () => { if (document.hidden) saveGame(); });
+
+function render() {
+  const t = i18n[cfg.lang];
+  document.getElementById("t_title").textContent = t.title;
+  document.getElementById("t_coins").textContent = t.coins;
+  document.getElementById("t_sold").textContent = t.sold;
+  document.getElementById("t_raw").textContent = t.raw;
+  document.getElementById("t_grilled").textContent = t.grilled;
+  document.getElementById("btnDive").textContent = t.dive;
+  document.getElementById("btnGrill").textContent = t.grill;
+  document.getElementById("btnSellRaw").textContent = t.sellRaw;
+  document.getElementById("btnSellGrilled").textContent = t.sellGrilled;
+  document.getElementById("btnUpgradeNet").textContent = `${t.upgNet} (${cfg.netCosts[state.netLv] ?? 3000})`;
+  document.getElementById("btnUpgradeGrill").textContent = `${t.upgGrill} (${150 * state.grillLv})`;
+
+  coins.textContent = state.coins; sold.textContent = state.sold;
+  rawFish.textContent = state.raw; grilledFish.textContent = state.grilled;
+  netLv.textContent = state.netLv;
+  document.getElementById("netCap").textContent = netCap();
+  domainUpgrades.textContent = domainUpgradesCount();
+  adsStatus.textContent = state.noAds ? t.adsOff : t.adsOn;
+
+  const emoji = state.angry ? "😡" : "🙂";
+  queueView.textContent = emoji.repeat(Math.min(state.queue, 15));
+  queueMsg.textContent = state.angry ? t.angryMsg : t.okMsg;
+
+  const labels = { rawSeller: "بياع نيئ", grilledSeller: "بياع مشوي", diver: "غطاس" };
+  let html = "";
+  for (const role of ["rawSeller", "grilledSeller", "diver"]) {
+    const r = cfg.staff[role], c = state.hired[role];
+    const cost = c < 2 ? r.costs[c] : "-";
+    const can = c < 2 && state.sold >= r.soldReq && domainUpgradesCount() >= r.upgReq && state.coins >= cost;
+    html += `<div><b>${labels[role]}</b> (${c}/2) | شرط: ${r.soldReq} مباع + ${r.upgReq} ترقيات | سعر: ${cost}
+      <button ${can ? "" : "disabled"} onclick="hire('${role}')">توظيف</button></div>`;
+  }
+  staffControls.innerHTML = html;
+}
+
+loadGame();
+document.getElementById("cfgBox").value = JSON.stringify(cfg, null, 2);
+render();
+</script>
+</body>
+</html>
